@@ -190,6 +190,28 @@ void main() {
     expect(find.text('Hi Ada'), findsOneWidget);
   });
 
+  testWidgets('a bound item field wins over the response fallback', (
+    tester,
+  ) async {
+    StacRegistry.instance.setValue('testExtra', [
+      {'name': 'Grace'},
+    ]);
+    addTearDown(() => StacRegistry.instance.removeValue('testExtra'));
+
+    await _pumpTemplate(
+      tester,
+      {
+        'type': 'column',
+        'items': '{{testExtra}}',
+        'itemTemplate': {'type': 'text', 'data': 'Hi {{name}}'},
+      },
+      data: {'name': 'Ada'},
+    );
+
+    expect(find.text('Hi Grace'), findsOneWidget);
+    expect(find.text('Hi Ada'), findsNothing);
+  });
+
   testWidgets('resolves item paths against each item, not the outer list', (
     tester,
   ) async {

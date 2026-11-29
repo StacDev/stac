@@ -244,10 +244,20 @@ class StacDynamicViewParser extends StacParser<StacDynamicView> {
       ? data[path]
       : readPath(data, path, orElse: _missingPath);
 
+  // The entries a widget binds from state through its `items` placeholder.
+  static List<dynamic>? _boundItems(Object? items) {
+    if (items is List) return items;
+    final path = items is String ? singlePlaceholder(items) : null;
+    if (path == null) return null;
+    final value = registryValue(StacRegistry.instance, path);
+    return value is List ? value : null;
+  }
+
   dynamic _processTemplateRecursively(
     dynamic template,
     Map<dynamic, dynamic> data, {
     bool? skipItemTemplate,
+    Object? Function(String path)? textLookup,
   }) {
     if (template is Map) {
       for (final key in template.keys.toList()) {
@@ -256,9 +266,23 @@ class StacDynamicViewParser extends StacParser<StacDynamicView> {
         // A response list fills this itemTemplate from each entry, so leave it
         // for the item pass. Otherwise the outer pass still resolves it. For
         // nested templates, a widget with `items` binds its own template.
-        if (key == 'itemTemplate' &&
-            (skipItemTemplate ?? template['items'] != null)) {
-          continue;
+        if (key == 'itemTemplate') {
+          if (skipItemTemplate ?? template['items'] != null) continue;
+          final bound = _boundItems(template['items']);
+          if (bound != null) {
+            // An entry's own field wins; the response is only a fallback.
+            _processTemplateRecursively(
+              value,
+              data,
+              textLookup: (path) {
+                for (final item in bound) {
+                  if (_responseValue(item, path) != null) return _missingPath;
+                }
+                return _textValue(data, path);
+              },
+            );
+            continue;
+          }
         }
 
         if (value is String) {
@@ -290,7 +314,9 @@ class StacDynamicViewParser extends StacParser<StacDynamicView> {
             // are filled above, so `{{field}} == null` still evaluates to true.
             template[key] = value.replaceAllMapped(placeholderPattern, (match) {
               final path = match.group(1)!.trim();
-              final dataValue = _textValue(data, path);
+              final dataValue = textLookup != null
+                  ? textLookup(path)
+                  : _textValue(data, path);
               if (identical(dataValue, _missingPath)) return match.group(0)!;
               return dataValue?.toString() ?? '';
             });
