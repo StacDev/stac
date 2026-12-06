@@ -20,7 +20,7 @@ class StacCheckBoxParser extends StacParser<StacCheckBox> {
 
   @override
   Widget parse(BuildContext context, StacCheckBox model) {
-    return _StacCheckBox(model, StacFormScope.of(context));
+    return _StacCheckBox(model, StacFormScope.maybeOf(context));
   }
 }
 

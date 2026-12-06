@@ -12,9 +12,19 @@ class StacFormScope extends InheritedWidget {
   final Map<String, dynamic> formData;
   final GlobalKey<FormState> formKey;
 
+  /// The closest [StacFormScope] above [context], or null if there is none.
+  ///
+  /// Use this for inputs that work with or without a form. It does not log.
+  static StacFormScope? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<StacFormScope>();
+  }
+
+  /// The closest [StacFormScope] above [context].
+  ///
+  /// Logs an error and returns null if there is none. Use it where a form is
+  /// required, and [maybeOf] where it is optional.
   static StacFormScope? of(BuildContext context) {
-    final StacFormScope? result = context
-        .dependOnInheritedWidgetOfExactType<StacFormScope>();
+    final StacFormScope? result = maybeOf(context);
 
     if (result != null) {
       return result;

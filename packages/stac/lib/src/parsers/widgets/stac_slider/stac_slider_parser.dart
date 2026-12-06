@@ -20,7 +20,7 @@ class StacSliderParser extends StacParser<StacSlider> {
 
   @override
   Widget parse(BuildContext context, StacSlider model) {
-    return _StacSlider(model, StacFormScope.of(context));
+    return _StacSlider(model, StacFormScope.maybeOf(context));
   }
 }
 
