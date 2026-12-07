@@ -18,7 +18,7 @@ class StacRadioGroupParser extends StacParser<StacRadioGroup> {
 
   @override
   Widget parse(BuildContext context, StacRadioGroup model) {
-    return _RadioGroupWidget(model, StacFormScope.of(context));
+    return _RadioGroupWidget(model, StacFormScope.maybeOf(context));
   }
 }
 

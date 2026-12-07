@@ -33,7 +33,7 @@ class StacTextFormFieldParser extends StacParser<StacTextFormField> {
 
   @override
   Widget parse(BuildContext context, StacTextFormField model) {
-    return _TextFormFieldWidget(model, StacFormScope.of(context));
+    return _TextFormFieldWidget(model, StacFormScope.maybeOf(context));
   }
 }
 
