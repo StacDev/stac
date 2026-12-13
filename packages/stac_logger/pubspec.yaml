@@ -6,6 +6,7 @@ repository: https://github.com/StacDev/stac/tree/main/packages/stac_logger
 
 environment:
   sdk: ^3.8.1
+resolution: workspace
 
 dependencies:
   logger: ^2.8.0

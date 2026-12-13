@@ -21,6 +21,6 @@ class Log {
       tagStr += '(${object.runtimeType.toString()})';
     }
 
-    _log.e('$tagStr: ${message ?? ''}', err, trace);
+    _log.e('$tagStr: ${message ?? ''}', error: err, stackTrace: trace);
   }
 }

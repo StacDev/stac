@@ -7,6 +7,7 @@ homepage: https://stac.dev/
 environment:
   sdk: ^3.12.0
   flutter: ">=3.44.0"
+resolution: workspace
 
 topics:
   - ui
