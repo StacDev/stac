@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stac/src/parsers/actions/stac_snack_bar/stac_snack_bar_parser.dart';
 import 'package:stac_core/stac_core.dart';
@@ -11,7 +11,7 @@ void main() {
         'data': <String, dynamic>{'text': 'Item deleted'},
       },
       persist: false,
-      action: const StacSnackBarAction(label: 'Undo', onPressed: null),
+      action: StacSnackBarAction(label: 'Undo', onPressed: null),
     );
 
     await tester.pumpWidget(
