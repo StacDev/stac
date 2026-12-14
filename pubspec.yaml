@@ -1,8 +1,46 @@
 name: stac_workspace
+publish_to: none
 
 environment:
-  sdk: '>=3.1.0 <4.0.0'
+  sdk: ^3.9.0
+
+workspace:
+  - packages/stac
+  - packages/stac_cli
+  - packages/stac_core
+  - packages/stac_framework
+  - packages/stac_logger
+  - packages/stac_webview
+  - examples/counter_example
+  - examples/movie_app
+  - stac_playground
 
 dev_dependencies:
-  melos: ^6.3.2
-  
+  melos: ^8.11.0
+
+melos:
+  scripts:
+    analyze:
+      exec: dart analyze .
+    format:
+      exec: dart format .
+    get:
+      exec: flutter pub get
+    # Run build_runner in dependency order so generated .g.dart files exist
+    # before packages that depend on them try to read them.
+    build:
+      steps:
+        - melos exec --scope="stac_core" -- "dart run build_runner build --delete-conflicting-outputs"
+        - melos exec --scope="stac" -- "dart run build_runner build --delete-conflicting-outputs"
+        - melos exec --scope="stac_cli" -- "dart run build_runner build --delete-conflicting-outputs"
+        - melos exec --scope="counter_example" --scope="stac_webview" -- "dart run build_runner build --delete-conflicting-outputs"
+    watch:
+      exec: dart run build_runner watch --delete-conflicting-outputs
+      packageFilters:
+        ignore: [stac_framework, movie_app, stac_logger]
+
+# stac_cli depends on interact, whose dart_console dependency caps intl below
+# 0.20, while stac needs intl ^0.20.2 through cached_network_image. This
+# override lets both resolve together in the workspace.
+dependency_overrides:
+  intl: ^0.20.2

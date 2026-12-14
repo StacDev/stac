@@ -6,6 +6,7 @@ homepage: https://stac.dev/
 
 environment:
   sdk: ^3.9.0
+resolution: workspace
 
 # Add regular dependencies here.
 dependencies:

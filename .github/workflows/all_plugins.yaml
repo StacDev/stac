@@ -28,9 +28,9 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - uses: bluefireteam/melos-action@dd3c344d731938d2ab2567a261f54a19a68b5f6a
+      - uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
         with:
-          melos-version: '3.0.1'
+          melos-version: '8.11.0'
       - name: 'Run Analyze'
         run: melos run analyze
 
@@ -43,9 +43,9 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - uses: bluefireteam/melos-action@dd3c344d731938d2ab2567a261f54a19a68b5f6a
+      - uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
         with:
-          melos-version: '3.0.1'
+          melos-version: '8.11.0'
       - name: 'Flutter Pub Get'
         run: melos run get
 
@@ -61,9 +61,9 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - uses: bluefireteam/melos-action@dd3c344d731938d2ab2567a261f54a19a68b5f6a
+      - uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
         with:
-          melos-version: '3.0.1'
+          melos-version: '8.11.0'
       - name: 'Build web'
         run: flutter build web
         working-directory: stac_playground
@@ -80,9 +80,9 @@ jobs:
         with:
           channel: 'stable'
           cache: true
-      - uses: bluefireteam/melos-action@dd3c344d731938d2ab2567a261f54a19a68b5f6a
+      - uses: bluefireteam/melos-action@b79b63bcd183f823740a7976cbdb4b0fc95a0eb8 # v3.10.0
         with:
-          melos-version: '3.0.1'
+          melos-version: '8.11.0'
       - name: 'Dart format'
         run: |
           melos run format
