@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stac/src/parsers/widgets/stac_check_box/stac_check_box_parser.dart';
 import 'package:stac/src/parsers/widgets/stac_form/stac_form_scope.dart';

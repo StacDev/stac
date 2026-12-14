@@ -1,3 +1,6 @@
 analyzer:
   exclude:
     - bricks/**/__brick__/**
+    # Standalone package outside the pub workspace pinned to stac ^1.4.0
+    # (which still uses package:flutter/material.dart).
+    - tools/stac-vscode/preview_host/**

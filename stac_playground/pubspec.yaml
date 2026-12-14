@@ -20,6 +20,7 @@ version: 1.0.0+1
 
 environment:
   sdk: ^3.6.0
+  flutter: ">=3.47.0"
 resolution: workspace
 
 # Dependencies specify other packages that your package needs in order to work.
@@ -31,6 +32,7 @@ resolution: workspace
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.0.0
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -49,7 +51,7 @@ dependencies:
   url_launcher: ^6.3.1
   flutter_svg: ^2.0.16
   flutter_bloc: ^9.1.0
-  google_fonts: ^8.0.2
+  google_fonts: ^9.0.0
   web: ^1.1.1
 
 dev_dependencies:
