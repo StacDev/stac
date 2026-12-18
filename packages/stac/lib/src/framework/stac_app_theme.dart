@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:stac/src/framework/stac_load_error.dart';
 import 'package:stac/src/services/stac_cloud.dart';
 import 'package:stac/src/services/stac_network_service.dart';
 import 'package:stac_core/actions/network_request/stac_network_request.dart';
@@ -72,17 +73,43 @@ class StacAppTheme {
 
   /// Resolves the theme based on the configured source.
   ///
-  /// Returns `null` if the fetch/parse fails or the payload is malformed.
+  /// Throws a [StacLoadError] when a cloud or network theme fails to load,
+  /// such as a cloud theme that wasn't deployed or a request with no
+  /// response. Returns `null` if the payload isn't a theme, such as JSON
+  /// that isn't an object.
   Future<StacTheme?> resolve() async {
     switch (_source) {
       case _ThemeSource.dsl:
         return _dslTheme;
       case _ThemeSource.cloud:
-        return fromCloud(themeName: name!);
+        final themeName = name!;
+        return _describeFailure(
+          themeName,
+          () => fromCloud(themeName: themeName),
+        );
       case _ThemeSource.network:
-        return fromNetwork(context: _context!, request: _request!);
+        final request = _request!;
+        return _describeFailure(
+          request.url,
+          () => fromNetwork(context: _context!, request: request),
+        );
       case _ThemeSource.json:
         return fromJson(_jsonPayload);
+    }
+  }
+
+  // Runs [load], and describes a failure as a [StacLoadError] for [source].
+  static Future<StacTheme?> _describeFailure(
+    String source,
+    Future<StacTheme?> Function() load,
+  ) async {
+    try {
+      return await load();
+    } catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        StacLoadError.from(error, stackTrace, type: 'theme', source: source),
+        stackTrace,
+      );
     }
   }
 
@@ -120,7 +147,8 @@ class StacAppTheme {
 
   /// Fetches a theme from the `/themes` endpoint by [themeName].
   ///
-  /// Returns `null` if the network call fails or the payload is malformed.
+  /// Throws if the request fails. Returns `null` if the payload is
+  /// malformed.
   static Future<StacTheme?> fromCloud({required String themeName}) async {
     final response = await StacCloud.fetchTheme(themeName: themeName);
     if (response == null) {

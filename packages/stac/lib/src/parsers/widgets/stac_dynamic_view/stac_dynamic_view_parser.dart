@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stac/src/framework/framework.dart';
+import 'package:stac/src/framework/stac_load_defaults.dart';
 import 'package:stac/src/parsers/core/stac_widget_parser.dart';
 import 'package:stac/src/services/stac_network_service.dart';
 import 'package:stac/src/utils/keyed_future_builder.dart';
@@ -28,13 +29,13 @@ class StacDynamicViewParser extends StacParser<StacDynamicView> {
     final prepared = StacNetworkService.prepare(context, model.request);
     return KeyedFutureBuilder<Response?>(
       futureKey: prepared.key,
-      createFuture: () => _fetchData(prepared.send),
+      createFuture: () => _fetchData(prepared.send, prepared.url),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return model.loaderWidget.parse(context) ??
-              const Center(child: CircularProgressIndicator());
+              const StacDefaultLoading();
         } else if (snapshot.hasError) {
-          Log.e(snapshot.error);
+          // Reported once, when the request failed.
           return model.errorWidget.parse(context) ?? const SizedBox();
         } else if (snapshot.hasData) {
           final response = snapshot.data;
@@ -86,8 +87,11 @@ class StacDynamicViewParser extends StacParser<StacDynamicView> {
                 return Stac.fromJson(renderedTemplate, context) ??
                     const SizedBox();
               }
-            } catch (e) {
+            } catch (e, stackTrace) {
               Log.e('Error parsing API response: $e');
+              StacService.reportError(
+                StacError(type: type, error: e, stackTrace: stackTrace),
+              );
               return model.errorWidget.parse(context) ?? const SizedBox();
             }
           }
@@ -99,11 +103,16 @@ class StacDynamicViewParser extends StacParser<StacDynamicView> {
     );
   }
 
-  Future<Response?> _fetchData(Future<Response?> Function() send) async {
+  Future<Response?> _fetchData(
+    Future<Response?> Function() send,
+    String url,
+  ) async {
     try {
       return await send();
-    } catch (e) {
-      Log.e('Error fetching dynamic content: $e');
+    } catch (e, stackTrace) {
+      StacService.reportLoadError(
+        StacLoadError.from(e, stackTrace, type: type, source: url),
+      );
       rethrow;
     }
   }

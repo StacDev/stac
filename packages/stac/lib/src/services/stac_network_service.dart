@@ -46,17 +46,19 @@ class StacNetworkService {
   ///
   /// The widget compares `key`, the filled request as text, to tell whether
   /// a rebuild should send it again, and calls `send` to send that same
-  /// request. A request that isn't valid once filled, such as one whose
-  /// `url` placeholder was filled with a map, fails the future `send`
-  /// returns, as a failed request does. Actions in a POST body are left to
-  /// run when the request is sent, so the values they read aren't in `key`.
-  static ({String key, Future<Response?> Function() send}) prepare(
+  /// request. `url` is the filled URL, to name the request in errors. A
+  /// request that isn't valid once filled, such as one whose `url`
+  /// placeholder was filled with a map, fails the future `send` returns, as
+  /// a failed request does. Actions in a POST body are left to run when the
+  /// request is sent, so the values they read aren't in `key`.
+  static ({String key, String url, Future<Response?> Function() send}) prepare(
     BuildContext context,
     StacNetworkRequest request,
   ) {
     final json = resolveActionJson(request.toJson(), context);
     return (
       key: encodeRequest(json),
+      url: '${json['url']}',
       // Parsed in an async function, so an invalid request fails the future
       // instead of the build.
       send: () async => StacNetworkService.request(

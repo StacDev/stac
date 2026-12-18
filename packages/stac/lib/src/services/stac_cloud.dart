@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:stac/src/framework/stac_load_error.dart';
 import 'package:stac/src/framework/stac_service.dart';
 import 'package:stac/src/models/stac_artifact_type.dart';
 import 'package:stac/src/models/stac_cache_config.dart';
@@ -58,7 +59,11 @@ class StacCloud {
   }) async {
     final options = StacService.options;
     if (options == null) {
-      throw Exception('StacOptions is not set');
+      throw Exception(
+        'StacOptions is not set. Pass your project\'s options to '
+        'Stac.initialize, such as `options: defaultStacOptions` from the '
+        'lib/default_stac_options.dart file that `stac init` creates.',
+      );
     }
 
     final cacheConfig = StacService.defaultCacheConfig;
@@ -84,7 +89,8 @@ class StacCloud {
         return _buildArtifactCacheResponse(artifactType, cachedArtifact);
       }
       throw Exception(
-        'No cached data available for $artifactType $artifactName (cache-only mode)',
+        'No cached data available for ${artifactType.name} $artifactName '
+        '(cache-only mode)',
       );
     }
 
@@ -159,7 +165,8 @@ class StacCloud {
       // Network failed, use cache as fallback
       if (cachedArtifact != null) {
         Log.d(
-          'StacCloud: Network failed, using cached data for ${artifactType.name} $artifactName',
+          'StacCloud: Network failed (${_why(e, artifactType, artifactName)}), '
+          'using cached data for ${artifactType.name} $artifactName',
         );
         return _buildArtifactCacheResponse(artifactType, cachedArtifact);
       }
@@ -199,7 +206,8 @@ class StacCloud {
       // Network failed, use stale cache if available
       if (cachedArtifact != null) {
         Log.d(
-          'StacCloud: Using stale cache for ${artifactType.name} $artifactName due to network error',
+          'StacCloud: Using stale cache for ${artifactType.name} $artifactName '
+          'because the network failed (${_why(e, artifactType, artifactName)})',
         );
         return _buildArtifactCacheResponse(artifactType, cachedArtifact);
       }
@@ -342,11 +350,31 @@ class StacCloud {
     } catch (e) {
       // Silently fail - background update is optional
       Log.d(
-        'StacCloud: Background update failed for ${artifactType.name} $artifactName: $e',
+        'StacCloud: Background update failed for ${artifactType.name} '
+        '$artifactName (${_why(e, artifactType, artifactName)})',
       );
     } finally {
       inProgressSet.remove(artifactName);
     }
+  }
+
+  /// Why a request for an artifact failed, in a few words, for log lines,
+  /// such as `notFound: Screen 'home' not found`.
+  static String _why(
+    Object error,
+    StacArtifactType artifactType,
+    String artifactName,
+  ) {
+    final loadError = StacLoadError.from(
+      error,
+      null,
+      type: artifactType.name,
+      source: artifactName,
+    );
+    final message = loadError.message;
+    return message == null
+        ? loadError.reason.name
+        : '${loadError.reason.name}: $message';
   }
 
   /// Fetches a theme from Stac Cloud with intelligent caching.
