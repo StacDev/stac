@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoLocalizations;
 import 'package:dio/dio.dart';
@@ -8,6 +7,9 @@ import 'package:material_ui/material_ui.dart' hide ErrorWidgetBuilder;
 import 'package:flutter/services.dart';
 import 'package:stac/src/framework/stac.dart';
 import 'package:stac/src/framework/stac_error.dart';
+import 'package:stac/src/framework/stac_load_defaults.dart';
+import 'package:stac/src/framework/stac_load_error.dart';
+import 'package:stac/src/framework/stac_load_view.dart';
 import 'package:stac/src/framework/stac_registry.dart';
 import 'package:stac/src/models/stac_cache_config.dart';
 import 'package:stac/src/models/stac_state_config.dart';
@@ -22,7 +24,6 @@ import 'package:stac/src/parsers/widgets/stac_row/stac_row_parser.dart';
 import 'package:stac/src/parsers/widgets/stac_text/stac_text_parser.dart';
 import 'package:stac/src/parsers/widgets/stac_tool_tip/stac_tool_tip_parser.dart';
 import 'package:stac/src/services/stac_network_service.dart';
-import 'package:stac/src/utils/keyed_future_builder.dart';
 import 'package:stac/src/utils/variable_resolver.dart';
 import 'package:stac_core/stac_core.dart';
 import 'package:stac_framework/stac_framework.dart';
@@ -176,6 +177,21 @@ class StacService {
   // Optional global parse-error widget builder supplied by the app.
   static StacErrorWidgetBuilder? _errorWidgetBuilder;
 
+  // The app's loading and error UI for screens, and its error callback.
+  static LoadingWidgetBuilder? _loadingBuilder;
+  static StacLoadErrorBuilder? _errorBuilder;
+  static StacErrorCallback? _onError;
+
+  /// The loading UI for screens, from [Stac.initialize]'s `loadingBuilder`.
+  static LoadingWidgetBuilder? get loadingBuilder => _loadingBuilder;
+
+  /// The error UI for screens, from [Stac.initialize]'s `errorBuilder`.
+  static StacLoadErrorBuilder? get errorBuilder => _errorBuilder;
+
+  /// Whether debug builds show Stac's error widgets, from
+  /// [Stac.initialize]'s `showErrorWidgets`.
+  static bool get showErrorWidgets => _showErrorWidgets;
+
   // Default cache configuration for all Stac widgets and StacCloud calls.
   static StacCacheConfig _defaultCacheConfig = const StacCacheConfig(
     strategy: StacCacheStrategy.networkFirst,
@@ -280,6 +296,9 @@ class StacService {
     StacErrorWidgetBuilder? errorWidgetBuilder,
     StacCacheConfig? cacheConfig,
     StacStateConfig? state,
+    LoadingWidgetBuilder? loadingBuilder,
+    StacLoadErrorBuilder? errorBuilder,
+    StacErrorCallback? onError,
   }) async {
     _options = options;
     if (cacheConfig != null) {
@@ -293,6 +312,9 @@ class StacService {
     _showErrorWidgets = showErrorWidgets;
     _logStackTraces = logStackTraces;
     _errorWidgetBuilder = errorWidgetBuilder;
+    _loadingBuilder = loadingBuilder;
+    _errorBuilder = errorBuilder;
+    _onError = onError;
     await _loadState(state ?? const StacStateConfig());
   }
 
@@ -331,17 +353,16 @@ class StacService {
 
       if (stacParser == null) {
         Log.w('Widget type [$widgetType] not supported');
+        final error = StacError(
+          type: widgetType,
+          error: Exception(_errorWidgetTypeNotSupported),
+          json: json,
+        );
+        reportError(error);
 
         // Return error widget if enabled (debug-only)
         if (_showErrorWidgets && kDebugMode) {
-          return _buildErrorWidget(
-            context: context,
-            error: StacError(
-              type: widgetType,
-              error: Exception(_errorWidgetTypeNotSupported),
-              json: json,
-            ),
-          );
+          return _buildErrorWidget(context: context, error: error);
         }
         return null;
       }
@@ -354,25 +375,24 @@ class StacService {
       final model = stacParser.getModel(resolvedJson);
       return stacParser.parse(context, model);
     } catch (e, stackTrace) {
+      final error = StacError(
+        type: json?['type']?.toString(),
+        error: e,
+        json: json,
+        stackTrace: stackTrace,
+      );
       // Log error with full context
       _logError(
         category: 'Widget Parse Error',
-        type: json?['type']?.toString(),
+        type: error.type,
         error: e,
         stackTrace: stackTrace,
       );
+      reportError(error);
 
       // Return error widget if enabled (debug-only)
       if (_showErrorWidgets && kDebugMode) {
-        return _buildErrorWidget(
-          context: context,
-          error: StacError(
-            type: json?['type']?.toString(),
-            error: e,
-            json: json,
-            stackTrace: stackTrace,
-          ),
-        );
+        return _buildErrorWidget(context: context, error: error);
       }
     }
     return null;
@@ -389,17 +409,16 @@ class StacService {
 
       if (stacParser == null) {
         Log.w('Widget type [$widgetType] not supported');
+        final error = StacError(
+          type: widgetType,
+          error: Exception(_errorWidgetTypeNotSupported),
+          json: widget.toJson(),
+        );
+        reportError(error);
 
         // Return error widget if enabled (debug-only)
         if (_showErrorWidgets && kDebugMode) {
-          return _buildErrorWidget(
-            context: context,
-            error: StacError(
-              type: widgetType,
-              error: Exception(_errorWidgetTypeNotSupported),
-              json: widget.toJson(),
-            ),
-          );
+          return _buildErrorWidget(context: context, error: error);
         }
         return null;
       }
@@ -412,24 +431,23 @@ class StacService {
       final model = stacParser.getModel(resolvedJson);
       return stacParser.parse(context, model);
     } catch (e, stackTrace) {
+      final error = StacError(
+        type: widget.type,
+        error: e,
+        json: widget.toJson(),
+        stackTrace: stackTrace,
+      );
       _logError(
         category: 'Widget Parse Error',
         type: widget.type,
         error: e,
         stackTrace: stackTrace,
       );
+      reportError(error);
 
       // Return error widget if enabled (debug-only)
       if (_showErrorWidgets && kDebugMode) {
-        return _buildErrorWidget(
-          context: context,
-          error: StacError(
-            type: widget.type,
-            error: e,
-            json: widget.toJson(),
-            stackTrace: stackTrace,
-          ),
-        );
+        return _buildErrorWidget(context: context, error: error);
       }
     }
     return null;
@@ -474,6 +492,13 @@ class StacService {
             error: Exception(_errorActionTypeNotSupported),
           );
         }
+        reportError(
+          StacError(
+            type: actionType,
+            error: Exception(_errorActionTypeNotSupported),
+            json: json,
+          ),
+        );
         return null;
       }
 
@@ -486,6 +511,14 @@ class StacService {
         error: e,
         stackTrace: stackTrace,
       );
+      reportError(
+        StacError(
+          type: json?['actionType']?.toString(),
+          error: e,
+          json: json,
+          stackTrace: stackTrace,
+        ),
+      );
     }
     return null;
   }
@@ -495,54 +528,22 @@ class StacService {
     required BuildContext context,
     LoadingWidgetBuilder? loadingWidget,
     ErrorWidgetBuilder? errorWidget,
+    bool embedded = false,
   }) {
     // Filled now, so a request from an action uses the values from when the
     // action ran, though it's sent when its page, dialog or sheet first
     // builds.
     final prepared = StacNetworkService.prepare(context, request);
-    return KeyedFutureBuilder<Response?>(
-      futureKey: prepared.key,
-      createFuture: prepared.send,
-      builder: (context, snapshot) {
-        switch (snapshot.connectionState) {
-          case ConnectionState.waiting:
-            Widget? widget;
-            if (loadingWidget != null) {
-              widget = loadingWidget(context);
-              return widget;
-            }
-            break;
-          case ConnectionState.done:
-            if (snapshot.hasData) {
-              final json = jsonDecode(snapshot.data.toString());
-              return StacService.fromJson(json, context) ?? const SizedBox();
-            } else if (snapshot.hasError) {
-              _logError(
-                category: 'Network Request Error',
-                type: 'network',
-                error: snapshot.error ?? 'Unknown network error',
-                stackTrace: snapshot.stackTrace,
-              );
-
-              if (errorWidget != null) {
-                return errorWidget(context, snapshot.error);
-              } else if (_showErrorWidgets && kDebugMode) {
-                return _buildErrorWidget(
-                  context: context,
-                  error: StacError(
-                    type: 'network',
-                    error: snapshot.error ?? 'Unknown network error',
-                    stackTrace: snapshot.stackTrace,
-                  ),
-                );
-              }
-            }
-            break;
-          default:
-            break;
-        }
-        return const SizedBox();
-      },
+    return StacLoadView(
+      loadKey: prepared.key,
+      type: 'network',
+      source: prepared.url,
+      load: () async => decodeStacJsonObject((await prepared.send())?.data),
+      loadingWidget: loadingWidget,
+      errorWidget: errorWidget == null
+          ? null
+          : (context, error, _) => errorWidget(context, error),
+      embedded: embedded,
     );
   }
 
@@ -550,50 +551,76 @@ class StacService {
     String assetPath, {
     LoadingWidgetBuilder? loadingWidget,
     ErrorWidgetBuilder? errorWidget,
+    bool embedded = false,
   }) {
-    return FutureBuilder<String>(
-      future: rootBundle.loadString(assetPath),
-      builder: (context, snapshot) {
-        switch (snapshot.connectionState) {
-          case ConnectionState.waiting:
-            Widget? widget;
-            if (loadingWidget != null) {
-              widget = loadingWidget(context);
-              return widget;
-            }
-            break;
-          case ConnectionState.done:
-            if (snapshot.hasData) {
-              final json = jsonDecode(snapshot.data.toString());
-              return StacService.fromJson(json, context) ?? const SizedBox();
-            } else if (snapshot.hasError) {
-              _logError(
-                category: 'Asset Load Error',
-                type: 'asset',
-                error: snapshot.error ?? 'Unknown asset load error',
-                stackTrace: snapshot.stackTrace,
-              );
-
-              if (errorWidget != null) {
-                return errorWidget(context, snapshot.error);
-              } else if (_showErrorWidgets && kDebugMode) {
-                return _buildErrorWidget(
-                  context: context,
-                  error: StacError(
-                    type: 'asset',
-                    error: snapshot.error ?? 'Unknown asset load error',
-                    stackTrace: snapshot.stackTrace,
-                  ),
-                );
-              }
-            }
-            break;
-          default:
-            break;
-        }
-        return const SizedBox();
-      },
+    return StacLoadView(
+      loadKey: assetPath,
+      type: 'asset',
+      source: assetPath,
+      load: () async =>
+          decodeStacJsonObject(await rootBundle.loadString(assetPath)),
+      // The bundle keeps a failed load, so a retry would fail again.
+      beforeRetry: () => rootBundle.evict(assetPath),
+      loadingWidget: loadingWidget,
+      errorWidget: errorWidget == null
+          ? null
+          : (context, error, _) => errorWidget(context, error),
+      embedded: embedded,
     );
+  }
+
+  /// Reports a screen, theme or other Stac JSON that failed to load.
+  ///
+  /// Debug builds log why it failed and what to check. In every build mode,
+  /// [error] goes to the `onError` callback passed to [Stac.initialize].
+  /// Stac reports its own loads; call this for a load of your own, such as
+  /// in a custom parser.
+  static void reportLoadError(StacLoadError error) {
+    Log.e(describeStacLoadError(error));
+    // Only an unexpected error's stack trace helps: one for a failed request
+    // shows Dio's internals.
+    final stackTrace = error.stackTrace;
+    if (_logStackTraces &&
+        stackTrace != null &&
+        error.reason == StacLoadErrorReason.other &&
+        error.statusCode == null) {
+      Log.e('Stack trace:\n${_firstFrames(stackTrace)}');
+    }
+    reportError(error);
+  }
+
+  /// The first [count] frames of [stackTrace], which show where a load
+  /// failed. A load that fails before its first `await` also has the whole
+  /// widget build below it, hundreds of frames that say nothing more.
+  static String _firstFrames(StackTrace stackTrace, {int count = 10}) {
+    final lines = stackTrace.toString().trimRight().split('\n');
+    if (lines.length <= count) return lines.join('\n');
+    return [
+      ...lines.take(count),
+      '(${lines.length - count} more frames)',
+    ].join('\n');
+  }
+
+  /// Passes [error] to the `onError` callback passed to [Stac.initialize],
+  /// if there is one, in every build mode.
+  ///
+  /// The callback runs in a microtask, so it never runs while widgets build,
+  /// such as for a widget that fails to parse, and it can call `setState`.
+  /// If it throws, debug builds log it, and it goes no further.
+  static void reportError(StacError error) {
+    final onError = _onError;
+    if (onError == null) return;
+    scheduleMicrotask(() {
+      try {
+        onError(error);
+      } catch (e, stackTrace) {
+        _logError(
+          category: 'onError Callback Error',
+          error: e,
+          stackTrace: stackTrace,
+        );
+      }
+    });
   }
 
   /// Centralized error logging with consistent formatting.

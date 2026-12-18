@@ -86,6 +86,9 @@ class StacError {
   /// - Stack trace logging is disabled via `logStackTraces: false`
   /// - The error was not caught with a stack trace
   final StackTrace? stackTrace;
+
+  @override
+  String toString() => 'StacError(${type ?? 'unknown type'}): $error';
 }
 
 /// A widget that displays detailed error information when Stac fails to parse JSON.

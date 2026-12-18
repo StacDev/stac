@@ -1,6 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:stac/src/framework/stac_app_theme.dart';
+import 'package:stac/src/framework/stac_error.dart';
+import 'package:stac/src/framework/stac_load_defaults.dart';
+import 'package:stac/src/framework/stac_load_error.dart';
 import 'package:stac/src/framework/stac_registry.dart';
+import 'package:stac/src/framework/stac_service.dart';
 import 'package:stac/src/parsers/foundation/colors/stac_brightness_parser.dart';
 import 'package:stac/src/parsers/theme/themes.dart';
 import 'package:stac/src/utils/color_utils.dart';
@@ -226,9 +230,17 @@ class _StacAppState extends State<StacApp> {
             });
           }
         })
-        .catchError((error) {
+        .catchError((Object error, StackTrace stackTrace) {
+          if (error is StacLoadError) {
+            StacService.reportLoadError(error);
+          } else {
+            // A theme that failed to parse, such as JSON with a wrong value.
+            Log.e("[Stac] Couldn't parse theme: $error");
+            StacService.reportError(
+              StacError(type: 'theme', error: error, stackTrace: stackTrace),
+            );
+          }
           if (mounted && generation == _themesGeneration) {
-            Log.w('Failed to resolve theme: $error');
             setState(() {
               _resolvedThemes ??= (theme: null, darkTheme: null);
             });
@@ -240,7 +252,9 @@ class _StacAppState extends State<StacApp> {
   Widget build(BuildContext context) {
     final themes = _resolvedThemes;
     if (themes == null) {
-      return const _LoadingWidget();
+      // Not the app's loadingBuilder: there's no MaterialApp above this yet,
+      // so a builder that shows text or a Scaffold would fail.
+      return const StacDefaultLoading(opaque: true);
     }
 
     return _StacThemeScope(
@@ -395,14 +409,5 @@ class _StacThemeScope extends StatelessWidget {
             ),
       child: Builder(builder: (context) => builder(theme?.parse(context))),
     );
-  }
-}
-
-class _LoadingWidget extends StatelessWidget {
-  const _LoadingWidget();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Material(child: Center(child: CircularProgressIndicator()));
   }
 }

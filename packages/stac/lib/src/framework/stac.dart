@@ -1,14 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:stac/src/framework/stac_error.dart';
+import 'package:stac/src/framework/stac_load_error.dart';
+import 'package:stac/src/framework/stac_load_view.dart';
 import 'package:stac/src/framework/stac_service.dart';
 import 'package:stac/src/models/stac_cache_config.dart';
 import 'package:stac/src/models/stac_state_config.dart';
 import 'package:stac/src/services/stac_cloud.dart';
-import 'package:stac/src/utils/keyed_future_builder.dart';
 import 'package:stac_core/actions/network_request/stac_network_request.dart';
 import 'package:stac_core/core/stac_options.dart';
 import 'package:stac_framework/stac_framework.dart';
@@ -40,6 +40,32 @@ typedef LoadingWidgetBuilder = Widget Function(BuildContext context);
 /// ```
 typedef StacErrorWidgetBuilder =
     Widget Function(BuildContext context, StacError errorDetails);
+
+/// Builder for the error UI of a screen that failed to load.
+///
+/// [error] says why, and [retry] loads the screen again.
+///
+/// Example:
+/// ```dart
+/// Stac.initialize(
+///   errorBuilder: (context, error, retry) => Center(
+///     child: TextButton(onPressed: retry, child: const Text('Try again')),
+///   ),
+/// );
+/// ```
+typedef StacLoadErrorBuilder =
+    Widget Function(
+      BuildContext context,
+      StacLoadError error,
+      VoidCallback retry,
+    );
+
+/// Callback that reports Stac's errors, such as to a crash reporter.
+///
+/// It gets a [StacLoadError] for a screen, theme or other Stac JSON that
+/// failed to load, and a [StacError] for a widget or action that failed to
+/// parse or has an unknown type.
+typedef StacErrorCallback = void Function(StacError error);
 
 /// The main entry point for rendering Server-Driven UI from Stac Cloud.
 ///
@@ -79,7 +105,24 @@ typedef StacErrorWidgetBuilder =
 /// );
 /// ```
 ///
-/// ## Custom Loading and Error States
+/// ## Loading and Error Screens
+///
+/// Set the loading and error UI of every screen once, in [Stac.initialize].
+/// The error UI gets a [StacLoadError] that says why the screen failed to
+/// load, and a callback that loads it again:
+///
+/// ```dart
+/// await Stac.initialize(
+///   options: StacOptions(projectId: 'your-project-id'),
+///   loadingBuilder: (context) =>
+///       const Center(child: CircularProgressIndicator()),
+///   errorBuilder: (context, error, retry) => Center(
+///     child: TextButton(onPressed: retry, child: const Text('Try again')),
+///   ),
+/// );
+/// ```
+///
+/// Or give one screen its own:
 ///
 /// ```dart
 /// Stac(
@@ -88,6 +131,28 @@ typedef StacErrorWidgetBuilder =
 ///   errorWidget: Center(child: Text('Failed to load')),
 /// )
 /// ```
+///
+/// Without either, debug builds show why the screen failed to load and what
+/// to check, and release builds show a refresh button.
+///
+/// ## Inside a Native Screen
+///
+/// For a Stac widget that's part of a native screen, such as a banner, pass
+/// `embedded: true`:
+///
+/// ```dart
+/// Column(
+///   children: [
+///     const Header(),
+///     Stac(routeName: 'promo_banner', embedded: true),
+///     const Footer(),
+///   ],
+/// )
+/// ```
+///
+/// It shows a small spinner while it loads, and never uses the app-wide
+/// builders. If it fails to load, debug builds show why in its place, and
+/// release builds show nothing.
 ///
 /// ## Static Methods
 ///
@@ -107,6 +172,7 @@ class Stac extends StatelessWidget {
   ///
   /// Optionally provide [loadingWidget] and [errorWidget] to customize
   /// the loading and error states. If not provided, defaults are used.
+  /// Pass [embedded] for a widget that's part of a native screen.
   ///
   /// Cache behavior is configured globally via [Stac.initialize].
   const Stac({
@@ -114,6 +180,7 @@ class Stac extends StatelessWidget {
     required this.routeName,
     this.loadingWidget,
     this.errorWidget,
+    this.embedded = false,
   });
 
   /// The route name identifying the screen to fetch from Stac Cloud.
@@ -128,14 +195,30 @@ class Stac extends StatelessWidget {
 
   /// Widget to display while the screen is loading.
   ///
-  /// If `null`, a default loading indicator is shown (centered
-  /// [CircularProgressIndicator] in a [Scaffold]).
+  /// If `null`, the `loadingBuilder` passed to [Stac.initialize] is used, or
+  /// else a centered [CircularProgressIndicator]. An [embedded] widget skips
+  /// the `loadingBuilder`.
   final Widget? loadingWidget;
 
-  /// Widget to display when an error occurs.
+  /// Widget to display when the screen fails to load.
   ///
-  /// If `null`, an empty [SizedBox] is shown on error.
+  /// If `null`, the `errorBuilder` passed to [Stac.initialize] is used.
+  /// Without one, debug builds show why the screen failed to load and what
+  /// to check, and release builds show a refresh button. An [embedded]
+  /// widget skips the `errorBuilder`, and in release builds shows nothing.
   final Widget? errorWidget;
+
+  /// Whether this widget is part of a native screen, such as a banner in a
+  /// [Column], rather than a whole screen.
+  ///
+  /// An embedded widget never uses the `loadingBuilder` and `errorBuilder`
+  /// passed to [Stac.initialize], so a full-page design never shows up in
+  /// its place. While it loads, it shows [loadingWidget] or a small spinner.
+  /// If it fails to load, it shows [errorWidget], or else why it failed in
+  /// debug builds and nothing in release builds.
+  ///
+  /// Defaults to `false`.
+  final bool embedded;
 
   /// Initializes Stac with the provided configuration.
   ///
@@ -167,8 +250,31 @@ class Stac extends StatelessWidget {
   /// - [logStackTraces]: If `true`, logs stack traces for debugging.
   ///   Defaults to `true`.
   ///
-  /// - [errorWidgetBuilder]: Custom builder for error widgets shown when
-  ///   parsing fails.
+  /// - [errorWidgetBuilder]: Custom builder for the error widgets that debug
+  ///   builds show when a widget or action fails to parse. Screens that fail
+  ///   to load use [errorBuilder].
+  ///
+  /// - [loadingBuilder]: The loading UI of every screen that loads without
+  ///   its own `loadingWidget`, including screens opened by the `navigate`,
+  ///   `showDialog` and `showModalBottomSheet` actions. Defaults to a
+  ///   centered [CircularProgressIndicator]. [embedded] widgets and
+  ///   `networkWidget`s don't use it.
+  ///
+  /// - [errorBuilder]: The error UI of every screen that fails to load
+  ///   without its own `errorWidget`. It gets a [StacLoadError] that says
+  ///   why, and a callback that loads the screen again. Without it, debug
+  ///   builds show why the screen failed to load and what to check, and
+  ///   release builds show a refresh button. [embedded] widgets and
+  ///   `networkWidget`s don't use it, and in release builds they show
+  ///   nothing when they fail.
+  ///
+  /// - [onError]: Reports errors in every build mode, such as to a crash
+  ///   reporter. It gets a [StacLoadError] once for each failed load, and a
+  ///   [StacError] each time a widget or action fails to parse or has an
+  ///   unknown type, so a broken widget is reported each time it rebuilds.
+  ///   A load that falls back to the cache hasn't failed, so it isn't
+  ///   reported. It never runs while widgets build, so it can call
+  ///   `setState`.
   ///
   /// - [cacheConfig]: Global cache configuration for all Stac widgets and
   ///   StacCloud calls. Defaults to networkFirst strategy if not provided.
@@ -185,6 +291,11 @@ class Stac extends StatelessWidget {
   ///     options: StacOptions(projectId: 'your-project-id'),
   ///     parsers: [MyCustomWidgetParser()],
   ///     actionParsers: [MyCustomActionParser()],
+  ///     onError: (error) => FirebaseCrashlytics.instance.recordError(
+  ///       error.error,
+  ///       error.stackTrace,
+  ///       reason: error.toString(),
+  ///     ),
   ///   );
   ///   runApp(MyApp());
   /// }
@@ -200,6 +311,9 @@ class Stac extends StatelessWidget {
     StacErrorWidgetBuilder? errorWidgetBuilder,
     StacCacheConfig? cacheConfig,
     StacStateConfig? state,
+    LoadingWidgetBuilder? loadingBuilder,
+    StacLoadErrorBuilder? errorBuilder,
+    StacErrorCallback? onError,
   }) async {
     return StacService.initialize(
       options: options,
@@ -212,6 +326,9 @@ class Stac extends StatelessWidget {
       errorWidgetBuilder: errorWidgetBuilder,
       cacheConfig: cacheConfig,
       state: state,
+      loadingBuilder: loadingBuilder,
+      errorBuilder: errorBuilder,
+      onError: onError,
     );
   }
 
@@ -221,6 +338,7 @@ class Stac extends StatelessWidget {
       routeName: routeName,
       loadingWidget: loadingWidget,
       errorWidget: errorWidget,
+      embedded: embedded,
     );
   }
 
@@ -249,6 +367,13 @@ class Stac extends StatelessWidget {
   /// The [assetPath] should point to a JSON file in your assets folder
   /// containing a valid Stac widget definition.
   ///
+  /// While the asset loads, this shows [loadingWidget], or else the
+  /// `loadingBuilder` passed to [Stac.initialize], or else a spinner. If it
+  /// fails to load, it shows [errorWidget], whose `error` is a
+  /// [StacLoadError], or else the `errorBuilder` passed to [Stac.initialize],
+  /// or else Stac's default. Pass [embedded] for a widget that's part of a
+  /// native screen, as for [Stac.embedded].
+  ///
   /// ## Example
   ///
   /// ```dart
@@ -262,11 +387,13 @@ class Stac extends StatelessWidget {
     String assetPath, {
     LoadingWidgetBuilder? loadingWidget,
     ErrorWidgetBuilder? errorWidget,
+    bool embedded = false,
   }) {
     return StacService.fromAssets(
       assetPath,
       loadingWidget: loadingWidget,
       errorWidget: errorWidget,
+      embedded: embedded,
     );
   }
 
@@ -283,6 +410,13 @@ class Stac extends StatelessWidget {
   /// it again only when the filled request changes, such as a new URL or a
   /// new value for a placeholder in it. Actions in a POST body run only when
   /// the request is sent, so they don't make a rebuild send it again.
+  ///
+  /// While the request loads, this shows [loadingWidget], or else the
+  /// `loadingBuilder` passed to [Stac.initialize], or else a spinner. If it
+  /// fails, it shows [errorWidget], whose `error` is a [StacLoadError], or
+  /// else the `errorBuilder` passed to [Stac.initialize], or else Stac's
+  /// default. A response that isn't a JSON object fails too. Pass [embedded]
+  /// for a widget that's part of a native screen, as for [Stac.embedded].
   ///
   /// ## Example
   ///
@@ -301,12 +435,14 @@ class Stac extends StatelessWidget {
     required StacNetworkRequest request,
     LoadingWidgetBuilder? loadingWidget,
     ErrorWidgetBuilder? errorWidget,
+    bool embedded = false,
   }) {
     return StacService.fromNetwork(
       context: context,
       request: request,
       loadingWidget: loadingWidget,
       errorWidget: errorWidget,
+      embedded: embedded,
     );
   }
 
@@ -340,46 +476,38 @@ class _StacView extends StatelessWidget {
     required this.routeName,
     this.loadingWidget,
     this.errorWidget,
+    required this.embedded,
   });
 
   final String routeName;
   final Widget? loadingWidget;
   final Widget? errorWidget;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
-    final options = StacService.options;
-    if (options == null) {
-      throw Exception('StacOptions is not set');
-    }
-
-    return KeyedFutureBuilder<Response?>(
-      futureKey: routeName,
-      createFuture: () => StacCloud.fetchScreen(routeName: routeName),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return loadingWidget ?? const _LoadingWidget();
+    final loadingWidget = this.loadingWidget;
+    final errorWidget = this.errorWidget;
+    return StacLoadView(
+      loadKey: routeName,
+      type: 'screen',
+      source: routeName,
+      load: () async {
+        final response = await StacCloud.fetchScreen(routeName: routeName);
+        final data = response?.data;
+        final stacJson = data is Map ? data['stacJson'] : null;
+        if (stacJson == null) {
+          throw const FormatException(
+            "Expected a screen from Stac Cloud, but the response has no "
+            '"stacJson"',
+          );
         }
-        if (snapshot.hasError) {
-          return errorWidget ?? const SizedBox();
-        }
-        if (snapshot.hasData) {
-          final jsonString = snapshot.data!.data['stacJson'];
-          return StacService.fromJson(jsonDecode(jsonString), context) ??
-              const SizedBox();
-        }
-        return const SizedBox();
+        return decodeStacJsonObject(stacJson);
       },
+      loadingWidget: loadingWidget == null ? null : (_) => loadingWidget,
+      errorWidget: errorWidget == null ? null : (_, _, _) => errorWidget,
+      embedded: embedded,
+      opaque: !embedded,
     );
-  }
-}
-
-/// Default loading widget shown when no custom loading widget is provided.
-class _LoadingWidget extends StatelessWidget {
-  const _LoadingWidget();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Material(child: Center(child: CircularProgressIndicator()));
   }
 }

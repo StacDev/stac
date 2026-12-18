@@ -66,11 +66,12 @@ After running `stac deploy`, this Dart code is converted to JSON and uploaded to
 
 #### Properties
 
-| Property       | Type     | Description                                    |
-|----------------|----------|------------------------------------------------|
-| `routeName`    | `String` | The screen name registered in Stac Cloud      |
-| `loadingWidget`| `Widget?`| Custom widget shown while fetching (optional)  |
-| `errorWidget`  | `Widget?`| Custom widget shown on error (optional)        |
+| Property        | Type      | Description |
+|-----------------|-----------|-------------|
+| `routeName`     | `String`  | The screen name registered in Stac Cloud |
+| `loadingWidget` | `Widget?` | Shown while fetching. Defaults to the app's `loadingBuilder`, or a spinner (optional) |
+| `errorWidget`   | `Widget?` | Shown if the screen fails to load. Defaults to the app's `errorBuilder`, or [Stac's default](#loading-and-error-screens) (optional) |
+| `embedded`      | `bool`    | Whether this is part of a native screen, such as a banner. Defaults to `false`. See [Stac inside a native screen](#stac-inside-a-native-screen) |
 
 #### Example
 
@@ -173,11 +174,12 @@ Stac.fromAssets(
 
 #### Properties
 
-| Parameter       | Type                      | Description                                    |
-|-----------------|---------------------------|------------------------------------------------|
-| `assetPath`     | `String`                  | Path to the JSON file in your assets folder    |
-| `loadingWidget` | `LoadingWidgetBuilder?`   | Widget shown while loading (optional)          |
-| `errorWidget`   | `ErrorWidgetBuilder?`     | Widget shown on error (optional)               |
+| Parameter       | Type                    | Description |
+|-----------------|-------------------------|-------------|
+| `assetPath`     | `String`                | Path to the JSON file in your assets folder |
+| `loadingWidget` | `LoadingWidgetBuilder?` | Shown while loading. Defaults to the app's `loadingBuilder`, or a spinner (optional) |
+| `errorWidget`   | `ErrorWidgetBuilder?`   | Shown if the asset fails to load, with a `StacLoadError` as `error`. Defaults to the app's `errorBuilder`, or [Stac's default](#loading-and-error-screens) (optional) |
+| `embedded`      | `bool`                  | Whether this is part of a native screen. Defaults to `false`. See [Stac inside a native screen](#stac-inside-a-native-screen) |
 
 #### Setup
 
@@ -249,12 +251,13 @@ Stac.fromNetwork(
 
 #### Properties
 
-| Parameter       | Type                      | Description                                    |
-|-----------------|---------------------------|------------------------------------------------|
-| `context`       | `BuildContext`            | The build context                              |
-| `request`       | `StacNetworkRequest`      | Network request configuration                  |
-| `loadingWidget` | `LoadingWidgetBuilder?`  | Widget shown while loading (optional)          |
-| `errorWidget`   | `ErrorWidgetBuilder?`     | Widget shown on error (optional)               |
+| Parameter       | Type                    | Description |
+|-----------------|-------------------------|-------------|
+| `context`       | `BuildContext`          | The build context |
+| `request`       | `StacNetworkRequest`    | Network request configuration |
+| `loadingWidget` | `LoadingWidgetBuilder?` | Shown while loading. Defaults to the app's `loadingBuilder`, or a spinner (optional) |
+| `errorWidget`   | `ErrorWidgetBuilder?`   | Shown if the request fails or doesn't return a JSON object, with a `StacLoadError` as `error`. Defaults to the app's `errorBuilder`, or [Stac's default](#loading-and-error-screens) (optional) |
+| `embedded`      | `bool`                  | Whether this is part of a native screen. Defaults to `false`. See [Stac inside a native screen](#stac-inside-a-native-screen) |
 
 #### StacNetworkRequest Properties
 
@@ -351,13 +354,130 @@ Stac.fromNetwork(
 | `Stac.fromAssets()` | Bundled JSON file   | Offline, static content               | ❌ No            |
 | `Stac.fromNetwork()`| Custom API endpoint | Custom backends, advanced use cases   | ✅ Yes           |
 
+## Loading and error screens
+
+<Note>
+From Stac 2.0.0-dev.2. Before that, a screen that fails to load is blank, and only each call's `loadingWidget` and `errorWidget` can change that.
+</Note>
+
+Set the loading and error UI of every screen once, in `Stac.initialize`:
+
+```dart
+await Stac.initialize(
+  options: defaultStacOptions,
+  loadingBuilder: (context) =>
+      const Center(child: CircularProgressIndicator()),
+  errorBuilder: (context, error, retry) => Center(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(switch (error.reason) {
+          StacLoadErrorReason.offline => 'You are offline.',
+          _ => 'Something went wrong.',
+        }),
+        TextButton(onPressed: retry, child: const Text('Try again')),
+      ],
+    ),
+  ),
+);
+```
+
+Every screen that loads without its own `loadingWidget` or `errorWidget` uses them: `Stac(routeName:)`, `Stac.fromAssets` and `Stac.fromNetwork`, and the screens, dialogs and bottom sheets that the `navigate`, `showDialog` and `showModalBottomSheet` actions open. `retry` loads the screen again.
+
+A screen uses its own widget first, then the app's builder, then Stac's default:
+
+| | Loading | Error, debug builds | Error, release builds |
+|---|---|---|---|
+| Stac's default | A spinner | Why the screen failed to load, what to check, and a Retry button | A refresh button |
+
+Debug builds also log each failed load, with the reason and what to check.
+
+`error` is a `StacLoadError`. Its `reason` says why the load failed:
+
+| `reason` | Usual causes |
+|---|---|
+| `notFound` | The screen or theme wasn't deployed with `stac deploy`, or the project ID isn't the one it was deployed to. A URL that answered 404, or an asset missing from `pubspec.yaml` |
+| `offline` | No response: the device is offline, the server is unreachable, or the request timed out. A macOS app without the `com.apple.security.network.client` entitlement fails this way too |
+| `overLimit` | The Stac Cloud project has used its limit of UI loads |
+| `invalidJson` | The response isn't Stac JSON, such as an HTML page from a Wi-Fi login page or a proxy |
+| `other` | Anything else, such as a server error |
+
+It also has `source` (the screen name, URL or asset path), `message` (such as the server's `Screen 'home' not found`), and `statusCode` and `url` when there was a request.
+
+<Tip>
+Dialogs and bottom sheets use the same builders. To show something smaller than a full page there, check the route:
+
+```dart
+errorBuilder: (context, error, retry) {
+  if (ModalRoute.of(context) is PopupRoute) {
+    return TextButton(onPressed: retry, child: const Text('Try again'));
+  }
+  return MyErrorPage(error: error, onRetry: retry);
+},
+```
+</Tip>
+
+## Stac inside a native screen
+
+<Note>
+From Stac 2.0.0-dev.2.
+</Note>
+
+A Stac widget can be part of a native screen, such as a banner in a `Column` or a section in a list. Pass `embedded: true`, so a full-page loading or error screen never shows up in its place:
+
+```dart
+Column(
+  children: [
+    const ProfileHeader(),
+    Stac(routeName: 'promo_banner', embedded: true),
+    const SettingsList(),
+  ],
+)
+```
+
+An embedded widget:
+
+- shows its own `loadingWidget` while it loads, or else a small spinner
+- never uses the app's `loadingBuilder` and `errorBuilder`
+- if it fails to load, shows its own `errorWidget`, or else why it failed in debug builds and nothing in release builds, so the rest of the screen stays as it is
+
+`Stac.fromAssets` and `Stac.fromNetwork` take `embedded` too. A `networkWidget` is always embedded, because it's part of a Stac screen.
+
+In debug builds, Stac logs a hint when a screen that isn't embedded is laid out like part of a native screen, in a `Column`, `Row` or list.
+
+## Reporting errors
+
+<Note>
+From Stac 2.0.0-dev.2.
+</Note>
+
+`onError` in `Stac.initialize` gets Stac's errors in every build mode, so you can send them to a crash reporter:
+
+```dart
+await Stac.initialize(
+  options: defaultStacOptions,
+  onError: (error) => FirebaseCrashlytics.instance.recordError(
+    error.error,
+    error.stackTrace,
+    reason: error.toString(),
+  ),
+);
+```
+
+It gets:
+
+- a `StacLoadError` once for each screen, theme or other Stac JSON that fails to load, embedded widgets included. A load that falls back to cached data hasn't failed, so it isn't reported.
+- a `StacError` each time a widget or action fails to parse or has an unknown type, so a broken widget is reported each time it rebuilds.
+
+Stac never calls `onError` while widgets build, so it can update your app's state, such as to show a message.
+
 ## Best Practices
 
 1. **Always provide loading states**: Users should know content is loading.
 2. **Handle errors gracefully**: Show meaningful error messages and retry options.
 3. **Use appropriate method**: Choose the rendering method that fits your use case.
 4. **Validate JSON**: Ensure your JSON follows Stac schema before rendering.
-5. **Reload with a new key**: `Stac(routeName:)` and `Stac.fromNetwork()` load when first built, and a rebuild with the same route name or request keeps the screen and its state. To load again, such as to retry after an error, give the widget a new `key`. For `Stac.fromNetwork()`, wrap it in a `KeyedSubtree` with a new key. Before 2.0.0-dev.1, every rebuild loaded it again.
+5. **Retry with `retry`, reload with a new key**: `Stac(routeName:)`, `Stac.fromAssets()` and `Stac.fromNetwork()` load when first built, and a rebuild with the same route name, asset or request keeps the screen and its state. To retry after an error, call the `retry` that `errorBuilder` gets (from 2.0.0-dev.2). To load again at other times, give the widget a new `key`. For `Stac.fromNetwork()`, wrap it in a `KeyedSubtree` with a new key. Before 2.0.0-dev.1, every rebuild loaded it again.
 
 ### Hybrid Approach
 
